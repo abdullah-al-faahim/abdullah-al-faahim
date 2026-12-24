@@ -12,10 +12,10 @@ from xml.sax.saxutils import escape
 from brand_fonts import font_face, text_width
 
 HEADINGS = [
+    ("featured-projects", "Featured projects"),
     ("about", "About"),
     ("experience", "Experience"),
     ("toolbox", "Toolbox"),
-    ("featured-projects", "Featured projects"),
     ("achievements", "Achievements"),
 ]
 

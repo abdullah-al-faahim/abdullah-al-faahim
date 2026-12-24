@@ -1,200 +1,138 @@
-"""Build the Featured Projects cards for the profile README.
+"""Build the project cards and link icons for the profile README.
 
-Each project gets a light and a dark SVG in assets/cards/, which README.md
-shows through <picture> so the card follows the viewer's GitHub theme.
-Colors come from the profile design system (violet scale built on #3A10AD).
-Titles and descriptions are set in Sora, labels, tags and the button in
-JetBrains Mono, both embedded in each SVG (see brand_fonts.py).
+Each featured project gets a light and a dark SVG in assets/cards/, which
+README.md shows through <picture> so the card follows the viewer's GitHub
+theme. Cards are 400 px wide: two fit on a desktop row, one on a phone.
+Titles and descriptions are set in Sora, the platform line in JetBrains Mono,
+both embedded in each SVG (see brand_fonts.py).
 
-Run from the repository root:  python scripts/build-cards.py
+App icons in scripts/app-icons/ come from each project's own public repo.
+Interface icons in scripts/icon-monks/ are Icon Monks, bold weight (MIT).
+
+Needs fontTools and Pillow. Run from the repository root:
+  python scripts/build-cards.py
 """
 
+import base64
+import io
+import re
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+from PIL import Image
+
 from brand_fonts import font_face, text_width
 
+HERE = Path(__file__).resolve().parent
+ASSETS = HERE.parent / "assets"
+
+# slug, title, platforms, icon file, two description lines
 PROJECTS = [
-    {
-        "slug": "alljobs-reimagined",
-        "eyebrow": "Jobs · Android",
-        "title": "Alljobs by Teletalk, Reimagined",
-        "lines": ["Government job circulars, admit cards and", "results from Bangladesh, with alerts."],
-        "tags": ["Android", "Bangla"],
-    },
-    {
-        "slug": "photocard-studio",
-        "eyebrow": "News design · Windows",
-        "title": "PhotoCard Studio",
-        "lines": ["A Figma-style desktop editor for Bangla", "and English news photocards."],
-        "tags": ["Electron", "Bangla"],
-    },
-    {
-        "slug": "taka",
-        "eyebrow": "Money · Android",
-        "title": "Taka - Personal Finance Manager",
-        "lines": ["A private, offline money manager built for", "Bangladesh, in Bangla and English."],
-        "tags": ["Flutter", "Offline"],
-    },
-    {
-        "slug": "roktobondhu",
-        "eyebrow": "Health · Android",
-        "title": "Roktobondhu",
-        "lines": ["A privacy-first blood donor app for Bangladesh:", "requests and donors on one live map."],
-        "tags": ["Flutter", "Supabase"],
-    },
-    {
-        "slug": "khanfarhana-info",
-        "eyebrow": "Web case study · WordPress",
-        "title": "khanfarhana.info",
-        "lines": ["A custom WordPress theme and content platform", "for a youth leader and LinkedIn creator."],
-        "tags": ["WordPress", "PHP"],
-    },
-    {
-        "slug": "zakat-calculator-app",
-        "eyebrow": "Bangla tools · Android",
-        "title": "Zakat Calculator",
-        "lines": ["A Bangla-first Android app for zakat, ushr", "and fitra, with Quran and hadith evidence."],
-        "tags": ["Android", "Bangla"],
-    },
-    {
-        "slug": "taskbell",
-        "eyebrow": "Productivity · Android",
-        "title": "TaskBell",
-        "lines": ["A private, offline task manager that rings", "before and at the start of every task."],
-        "tags": ["Kotlin", "Offline"],
-    },
-    {
-        "slug": "telecast-time-calculator-app",
-        "eyebrow": "Broadcast operations · Android",
-        "title": "Telecast Time",
-        "lines": ["Duration tape, drop-frame timecode, live", "countdown and rundown planner for broadcast."],
-        "tags": ["Android", "Timecode"],
-    },
-    {
-        "slug": "windows-11-customization",
-        "eyebrow": "Desktop setup · PowerShell",
-        "title": "Windows 11 Customization",
-        "lines": ["GlazeWM, yasb, Windhawk and Flow Launcher", "configs for a focused Windows 11 workspace."],
-        "tags": ["PowerShell", "Windows"],
-    },
-    {
-        "slug": "pantone-colorbooks",
-        "eyebrow": "Design resources · Illustrator",
-        "title": "PANTONE Color Books",
-        "lines": ["PANTONE color book libraries for Adobe", "Illustrator 2024 and newer."],
-        "tags": ["Illustrator", "Color"],
-    },
-    {
-        "slug": "electronics-circuit",
-        "eyebrow": "Electronics · NI Multisim",
-        "title": "Electronics Circuits Lab",
-        "lines": ["23 NI Multisim projects: op-amps, flip-flops,", "logic gates, diodes and AC analysis."],
-        "tags": ["Multisim", "ECE"],
-    },
-    {
-        "slug": "battery-saver",
-        "eyebrow": "Utility · Android",
-        "title": "Battery Saver",
-        "lines": ["Find the apps draining your battery and", "stop them in one tap. 55 KB, no root."],
-        "tags": ["Kotlin", "No internet"],
-    },
-    {
-        "slug": "quickview",
-        "eyebrow": "Productivity · Windows",
-        "title": "QuickView",
-        "lines": ["Press Space to preview any file: PDF, Office,", "PSD, AI, RAW and 100+ formats. 62 KB."],
-        "tags": ["Windows", "Free"],
-    },
-    {
-        "slug": "photo-viewer",
-        "eyebrow": "Photos · Windows",
-        "title": "Photo Viewer",
-        "lines": ["A fast photo viewer and editor in one 0.5 MB", "portable exe, with full EXIF and GPS details."],
-        "tags": ["Windows", "Portable"],
-    },
-    {
-        "slug": "filexp",
-        "eyebrow": "File manager · Windows",
-        "title": "FileXP",
-        "lines": ["A lightning-fast file explorer with column view,", "instant search and 7-Zip built in."],
-        "tags": ["Windows", "Free"],
-    },
+    ("filexp", "FileXp", "Windows", "filexp.png",
+     ["A fast file explorer with column view,", "instant search and 7-Zip built in."]),
+    ("reelforge", "ReelForge", "Android", "reelforge.png",
+     ["A free video editor for reels and shorts.", "No watermark, no account, no ads."]),
+    ("telecast-time", "Telecast Time", "Android", "telecast-time.svg",
+     ["Drop-frame timecode, live countdown and", "a rundown planner for broadcast."]),
+    ("taka", "Taka", "Android + Windows", "taka.png",
+     ["A private, offline money manager built", "for Bangladesh, in Bangla and English."]),
+    ("flip-clock", "Flip Clock", "Android", "flip-clock.svg",
+     ["A flip clock with a study timer, alarm,", "stopwatch, world clock and widgets."]),
+    ("taskbell", "TaskBell", "Android", "taskbell.svg",
+     ["An offline task manager that rings before", "and at the start of every task."]),
+    ("zakat-calculator", "Zakat Calculator", "Android", "zakat-calculator.svg",
+     ["A Bangla-first calculator for zakat, ushr", "and fitra."]),
+    ("alljobs", "Alljobs, Reimagined", "Android", "alljobs.png",
+     ["Government job circulars, admit cards and", "results from Bangladesh, with alerts."]),
 ]
 
 # Design system tokens per theme
 THEMES = {
-    "light": {
-        "surface": "#F6F8FA", "border": "#D0D7DE", "ink": "#1F2328", "muted": "#59636E",
-        "accent": "#3A10AD", "arc": "#E9E7FF",
-    },
-    "dark": {
-        "surface": "#161B22", "border": "#30363D", "ink": "#E6EDF3", "muted": "#9198A1",
-        "accent": "#B4ADFF", "arc": "#1E066F",
-    },
+    "light": {"surface": "#F6F8FA", "border": "#D0D7DE", "ink": "#1F2328", "muted": "#59636E", "accent": "#3A10AD"},
+    "dark": {"surface": "#161B22", "border": "#30363D", "ink": "#E6EDF3", "muted": "#9198A1", "accent": "#B4ADFF"},
 }
-FILL_PRIMARY = "#6B4AFF"    # brand-500, white text 5.2:1
-FILL_SECONDARY = "#6E6A86"  # neutral-500, white text 5.2:1
+FILL_PRIMARY = "#6B4AFF"  # brand-500
 
-W, H, PAD = 420, 196, 24
-SANS = "Sora, sans-serif"
-MONO = "'JetBrains Mono', monospace"
-BUTTON = "VIEW PROJECT"
+W, H, PAD, ICON = 400, 156, 22, 52
+TITLE = ("Sora", 600, 20)
+BODY = ("Sora", 400, 15.5)
+LABEL = ("JetBrains Mono", 600, 12.5)
+
+# Round link buttons that are not brand logos: file name, label, icon
+LINKS = [
+    ("portfolio", "Portfolio", "globe"),
+    ("blog", "Blog", "article"),
+    ("cv", "CV", "file-user"),
+    ("email", "Email", "envelope"),
+]
 
 
-def tag_width(label):
-    return round(text_width("JetBrains Mono", 600, 11, label) + 16)
+def monk(name, x, y, size, color):
+    svg = (HERE / "icon-monks" / f"{name}.svg").read_text(encoding="utf-8")
+    box = float(re.search(r'viewBox="0 0 ([\d.]+)', svg).group(1))
+    body = re.search(r"<svg[^>]*>(.*)</svg>", svg, re.S).group(1)
+    return f'<g transform="translate({x} {y}) scale({size / box:.5f})" fill="{color}">{body}</g>'
+
+
+def app_icon(name):
+    """The app icon as a data URI; bitmaps are cut to 2x display size."""
+    path = HERE / "app-icons" / name
+    if path.suffix == ".svg":
+        kind, data = "svg+xml", path.read_bytes()
+    else:
+        image = Image.open(path).convert("RGBA").resize((ICON * 2, ICON * 2), Image.LANCZOS)
+        out = io.BytesIO()
+        image.save(out, "PNG", optimize=True)
+        kind, data = "png", out.getvalue()
+    return f"data:image/{kind};base64,{base64.b64encode(data).decode('ascii')}"
 
 
 def card(project, theme):
+    slug, name, platform, icon, lines = project
     t = THEMES[theme]
-    eyebrow = project["eyebrow"].upper()
-    tags, x = [], PAD
-    for label in project["tags"]:
-        w = tag_width(label)
-        tags.append(
-            f'<rect x="{x}" y="152" width="{w}" height="20" fill="{FILL_SECONDARY}"/>'
-            f'<text x="{x + w / 2}" y="165.5" text-anchor="middle" font-family="{MONO}" font-size="11" font-weight="600" fill="#FFFFFF">{escape(label)}</text>'
-        )
-        x += w + 4
-    lines = "".join(
-        f'<text x="{PAD}" y="{102 + i * 20}" font-family="{SANS}" font-size="14" fill="{t["muted"]}">{escape(line)}</text>'
-        for i, line in enumerate(project["lines"])
-    )
+    for line in lines:
+        if text_width(*BODY, line) > W - 2 * PAD:
+            raise SystemExit(f"{slug}: line too wide: {line}")
+    label = platform.upper()
     style = "".join((
-        font_face("Sora", 600, project["title"]),
-        font_face("Sora", 400, "".join(project["lines"])),
-        font_face("JetBrains Mono", 600, eyebrow + "".join(project["tags"])),
-        font_face("JetBrains Mono", 700, BUTTON),
+        font_face(*TITLE[:2], name),
+        font_face(*BODY[:2], "".join(lines)),
+        font_face(*LABEL[:2], label),
     ))
-    title = escape(project["title"])
+    x = PAD + ICON + 14
+    body = "".join(
+        f'<text x="{PAD}" y="{107 + i * 23}" font-family="Sora, sans-serif" font-size="{BODY[2]}" fill="{t["muted"]}">{escape(line)}</text>'
+        for i, line in enumerate(lines)
+    )
+    title = escape(name)
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="{title}">
 <title>{title}</title>
 <style>{style}</style>
-<defs><clipPath id="c"><rect width="{W}" height="{H}" rx="12"/></clipPath></defs>
-<g clip-path="url(#c)">
-<rect width="{W}" height="{H}" fill="{t["surface"]}"/>
-<g fill="none" stroke="{t["arc"]}" stroke-width="8"><circle cx="{W}" cy="0" r="48"/><circle cx="{W}" cy="0" r="96"/><circle cx="{W}" cy="0" r="144"/></g>
-<circle cx="{W}" cy="0" r="16" fill="{t["arc"]}"/>
-</g>
-<rect x="0.5" y="0.5" width="{W - 1}" height="{H - 1}" rx="11.5" fill="none" stroke="{t["border"]}"/>
-<text x="{PAD}" y="40" font-family="{MONO}" font-size="11" font-weight="600" letter-spacing="0.6" fill="{t["accent"]}">{escape(eyebrow)}</text>
-<text x="{PAD}" y="70" font-family="{SANS}" font-size="20" font-weight="600" letter-spacing="-0.2" fill="{t["ink"]}">{title}</text>
-{lines}
-{"".join(tags)}
-<rect x="{W - PAD - 124}" y="148" width="124" height="28" fill="{FILL_PRIMARY}"/>
-<text x="{W - PAD - 62}" y="166" text-anchor="middle" font-family="{MONO}" font-size="11" font-weight="700" letter-spacing="0.8" fill="#FFFFFF">{BUTTON}</text>
+<clipPath id="i"><rect x="{PAD}" y="20" width="{ICON}" height="{ICON}" rx="12"/></clipPath>
+<rect x="0.5" y="0.5" width="{W - 1}" height="{H - 1}" rx="11.5" fill="{t["surface"]}" stroke="{t["border"]}"/>
+<image x="{PAD}" y="20" width="{ICON}" height="{ICON}" clip-path="url(#i)" href="{app_icon(icon)}"/>
+<text x="{x}" y="43" font-family="Sora, sans-serif" font-size="{TITLE[2]}" font-weight="{TITLE[1]}" letter-spacing="-0.2" fill="{t["ink"]}">{title}</text>
+<text x="{x}" y="64" font-family="'JetBrains Mono', monospace" font-size="{LABEL[2]}" font-weight="{LABEL[1]}" letter-spacing="0.6" fill="{t["accent"]}">{escape(label)}</text>
+{monk("arrow-up-right", W - PAD - 20, 24, 20, t["accent"])}
+{body}
 </svg>
 '''
 
 
+def link(label, icon):
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="40" height="47" viewBox="0 -7 40 47" role="img" aria-label="{label}">'
+            f'<title>{label}</title><circle cx="20" cy="20" r="20" fill="{FILL_PRIMARY}"/>{monk(icon, 9, 9, 22, "#FFFFFF")}</svg>\n')
+
+
 def main():
-    out = Path(__file__).resolve().parent.parent / "assets" / "cards"
+    out = ASSETS / "cards"
     out.mkdir(parents=True, exist_ok=True)
     for project in PROJECTS:
         for theme in THEMES:
-            (out / f'{project["slug"]}-{theme}.svg').write_text(card(project, theme), encoding="utf-8", newline="\n")
-    print(f"Wrote {len(PROJECTS) * len(THEMES)} cards to {out}")
+            (out / f"{project[0]}-{theme}.svg").write_text(card(project, theme), encoding="utf-8", newline="\n")
+    for name, label, icon in LINKS:
+        (ASSETS / "icons" / f"{name}.svg").write_text(link(label, icon), encoding="utf-8", newline="\n")
+    print(f"Wrote {len(PROJECTS) * len(THEMES)} cards and {len(LINKS)} link icons")
 
 
 if __name__ == "__main__":
