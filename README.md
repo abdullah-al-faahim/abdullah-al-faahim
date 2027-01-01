@@ -43,7 +43,7 @@ I'm Abdullah Al Fahim, a Broadcast Operations Engineer from Dhaka.
 
 - **Broadcast engineering:** transmission, encoding and live contribution for a national satellite TV network.
 - **IT and systems:** system administration, networks, IT support and security practices.
-- **Brand design:** brand guidelines, logos and visual identity systems since 2018, <!--years-->8<!--/years--> years and counting.
+- **Brand design:** brand guidelines, logos and visual identity systems since 2018, <!--years-->9<!--/years--> years and counting.
 
 I also write technical documentation, run training sessions, and plan events for students, young professionals and tech enthusiasts.
 
